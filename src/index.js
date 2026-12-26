@@ -126,6 +126,7 @@ const isDecodable = encoding => {
 const isStillEncoded = response => {
   const encoding = response.headers['content-encoding']?.toLowerCase()
   if (encoding === undefined) return false
+  if (response.request?.options?.decompress === false) return true
   return isBodyless(response)
     ? !isDecodable(encoding)
     : !DECODED_KEEPING_THE_HEADER.includes(encoding)

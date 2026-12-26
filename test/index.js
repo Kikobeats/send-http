@@ -432,6 +432,11 @@ test('proxy(<IncomingMessage>) pipes a response that already answered', async t 
 const RELAYING = [
   ['<IncomingMessage>', (res, url) => openUpstream(url, up => proxy(res, up))],
   [
+    '<Stream>, got decompress: false',
+    (res, url) =>
+      proxy(res, got.stream(url, { decompress: false, retry: { limit: 0 } }))
+  ],
+  [
     '<Stream>, { decoded: false }',
     (res, url) =>
       proxy(res, got.stream(url, { decompress: false, retry: { limit: 0 } }), {
