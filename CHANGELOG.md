@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### 3.2.12 (2026-12-26)
+
+
+### Bug Fixes
+
+* drop the range and etag of a body got 16 decoded ([#36](https://github.com/Kikobeats/send-http/issues/36)) ([680c1d1](https://github.com/Kikobeats/send-http/commit/680c1d1afa4568afc1dddcdecb6a3302870ffbf4))
+
 ### 3.2.11 (2026-10-28)
 
 ### 3.2.10 (2026-10-28)
