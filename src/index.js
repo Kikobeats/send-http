@@ -86,17 +86,35 @@ const STREAM_ALLOWED_HEADERS = [
 
 /** Decoding hands over a different representation, so what described or
  * identified the old one is void: the encoding it named, the length and range
- * counted over it, and the entity-tag that stood for it. Not limited to the
+ * or digested over it, and the entity-tag that stood for it. Not limited to the
  * default allowlist, since a custom one can name any of them. */
 const INVALIDATED_BY_DECODING = [
+  'content-digest',
   'content-encoding',
   'content-length',
+  'content-md5',
   'content-range',
-  'etag'
+  'digest',
+  'etag',
+  'repr-digest'
 ]
 
-const wasSentEncoded = ({ headers, rawHeaders = [] }) =>
+/** got < 14.6 decodes these and keeps the header; newer ones delete what they
+ * decode. Any other coding still on `headers` is still on the bytes. */
+const DECODED_KEEPING_THE_HEADER = ['gzip', 'deflate', 'br']
+
+const isStillEncoded = ({ headers }) => {
+  const encoding = headers['content-encoding']
+  return (
+    encoding !== undefined &&
+    !DECODED_KEEPING_THE_HEADER.includes(encoding.toLowerCase())
+  )
+}
+
+/** A response out of got's cache has no `rawHeaders`, only its policy. */
+const wasSentEncoded = ({ headers, rawHeaders = [], cachePolicy }) =>
   headers['content-encoding'] !== undefined ||
+  cachePolicy?.responseHeaders()['content-encoding'] !== undefined ||
   rawHeaders.some(
     (name, index) =>
       index % 2 === 0 && name.toLowerCase() === 'content-encoding'
@@ -125,7 +143,8 @@ const proxy = (
     // headers that arrived on the body being piped describe it; headers off a
     // separate object describe the hop before whatever that object did, and got
     // decodes there by default.
-    const isDecoded = decoded ?? upstreamRes !== upstream
+    const isDecoded =
+      decoded ?? (upstreamRes !== upstream && !isStillEncoded(upstreamRes))
     const dropEncoded = isDecoded && wasSentEncoded(upstreamRes)
 
     for (const header of headers) {
