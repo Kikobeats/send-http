@@ -95,6 +95,13 @@ const INVALIDATED_BY_DECODING = [
   'etag'
 ]
 
+const wasSentEncoded = ({ headers, rawHeaders = [] }) =>
+  headers['content-encoding'] !== undefined ||
+  rawHeaders.some(
+    (name, index) =>
+      index % 2 === 0 && name.toLowerCase() === 'content-encoding'
+  )
+
 /** `http.get` hands a response; got-style streams emit one later. */
 const onceResponse = (upstream, onResponse) =>
   typeof upstream.statusCode === 'number' && upstream.headers != null
@@ -119,8 +126,7 @@ const proxy = (
     // separate object describe the hop before whatever that object did, and got
     // decodes there by default.
     const isDecoded = decoded ?? upstreamRes !== upstream
-    const dropEncoded =
-      isDecoded && upstreamRes.headers['content-encoding'] !== undefined
+    const dropEncoded = isDecoded && wasSentEncoded(upstreamRes)
 
     for (const header of headers) {
       if (dropEncoded && INVALIDATED_BY_DECODING.includes(header)) continue
