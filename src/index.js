@@ -100,15 +100,35 @@ const INVALIDATED_BY_DECODING = [
 ]
 
 /** got < 14.6 decodes these and keeps the header; newer ones delete what they
- * decode. Any other coding still on `headers` is still on the bytes. */
+ * decode. */
 const DECODED_KEEPING_THE_HEADER = ['gzip', 'deflate', 'br']
 
-const isStillEncoded = ({ headers }) => {
-  const encoding = headers['content-encoding']
+/** What got decodes today. On a response without a body it decodes nothing and
+ * keeps the header, which has to be answered as the `GET` would be. */
+const DECODABLE = ['gzip', 'x-gzip', 'deflate', 'br', 'zstd']
+
+const BODYLESS_STATUS_CODES = [204, 205, 304]
+
+const isBodyless = ({ statusCode, request }) =>
+  BODYLESS_STATUS_CODES.includes(statusCode) ||
+  request?.options.method === 'HEAD'
+
+const isDecodable = encoding => {
+  const codings = encoding
+    .split(',')
+    .map(coding => coding.trim())
+    .filter(coding => coding !== '' && coding !== 'identity')
   return (
-    encoding !== undefined &&
-    !DECODED_KEEPING_THE_HEADER.includes(encoding.toLowerCase())
+    codings.length > 0 && codings.every(coding => DECODABLE.includes(coding))
   )
+}
+
+const isStillEncoded = response => {
+  const encoding = response.headers['content-encoding']?.toLowerCase()
+  if (encoding === undefined) return false
+  return isBodyless(response)
+    ? !isDecodable(encoding)
+    : !DECODED_KEEPING_THE_HEADER.includes(encoding)
 }
 
 /** A response out of got's cache has no `rawHeaders`, only its policy. */

@@ -569,6 +569,13 @@ const answeringLater = head => {
   return upstream
 }
 
+const BODYLESS = [
+  ['a HEAD', { request: { options: { method: 'HEAD' } } }],
+  ['a 204', { statusCode: 204 }],
+  ['a 205', { statusCode: 205 }],
+  ['a 304', { statusCode: 304 }]
+]
+
 const relayedHeaders = async (t, upstream, options) => {
   const url = await runServer(t, (req, res) =>
     proxy(res, upstream(), {
@@ -599,6 +606,64 @@ for (const encoding of ['gzip', 'deflate', 'br', 'GZIP']) {
     t.is(headers.etag, undefined)
   })
 }
+
+const DECODABLE = [
+  'gzip',
+  'x-gzip',
+  'deflate',
+  'br',
+  'ZSTD',
+  'gzip, br',
+  'identity, gzip,'
+]
+
+for (const [label, head] of BODYLESS) {
+  for (const encoding of DECODABLE) {
+    test(`proxy(<Stream>) answers ${label} in ${encoding} as the decoded GET`, async t => {
+      const headers = await relayedHeaders(t, () =>
+        answeringLater({
+          ...head,
+          headers: { 'content-encoding': encoding, etag: '"encoded"' }
+        })
+      )
+
+      t.is(headers['content-encoding'], undefined)
+      t.is(headers.etag, undefined)
+    })
+  }
+
+  for (const encoding of ['compress', 'gzip, compress', 'identity']) {
+    test(`proxy(<Stream>) keeps ${encoding} on ${label}`, async t => {
+      const headers = await relayedHeaders(t, () =>
+        answeringLater({
+          ...head,
+          headers: { 'content-encoding': encoding, etag: '"encoded"' }
+        })
+      )
+
+      t.is(headers['content-encoding'], encoding)
+      t.is(headers.etag, '"encoded"')
+    })
+  }
+}
+
+test('proxy(<Stream>) answers a got HEAD without the coding its GET loses', async t => {
+  const upstream = await runGzipServer(t, {
+    headers: { 'content-encoding': 'zstd', etag: '"zstd"' }
+  })
+
+  const url = await runServer(t, (req, res) =>
+    proxy(
+      res,
+      got.stream(upstream, { method: req.method, retry: { limit: 0 } }),
+      { headers: [...send.STREAM_ALLOWED_HEADERS, 'etag'] }
+    )
+  )
+  const { headers } = await got.head(url)
+
+  t.is(headers['content-encoding'], undefined)
+  t.is(headers.etag, undefined)
+})
 
 test('proxy(<Stream>, { decoded: true }) takes the caller over the coding', async t => {
   const headers = await relayedHeaders(
