@@ -572,7 +572,7 @@ const answeringLater = head => {
 const relayedHeaders = async (t, upstream, options) => {
   const url = await runServer(t, (req, res) =>
     proxy(res, upstream(), {
-      headers: [...send.STREAM_ALLOWED_HEADERS, 'etag'],
+      headers: [...send.STREAM_ALLOWED_HEADERS, 'content-length', 'etag'],
       ...options
     })
   )
@@ -586,11 +586,16 @@ for (const encoding of ['gzip', 'deflate', 'br', 'GZIP']) {
   test(`proxy(<Stream>) treats a ${encoding} header left by an older got as decoded`, async t => {
     const headers = await relayedHeaders(t, () =>
       answeringLater({
-        headers: { 'content-encoding': encoding, etag: '"encoded"' }
+        headers: {
+          'content-encoding': encoding,
+          'content-length': '2',
+          etag: '"encoded"'
+        }
       })
     )
 
     t.is(headers['content-encoding'], undefined)
+    t.is(headers['content-length'], undefined)
     t.is(headers.etag, undefined)
   })
 }
