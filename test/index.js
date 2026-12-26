@@ -569,6 +569,18 @@ const answeringLater = head => {
   return upstream
 }
 
+const answeringEncoded =
+  (encoding, { headers, ...head } = {}) =>
+    () =>
+      answeringLater({
+        ...head,
+        headers: {
+          'content-encoding': encoding,
+          etag: '"encoded"',
+          ...headers
+        }
+      })
+
 const BODYLESS = [
   ['a HEAD', { request: { options: { method: 'HEAD' } } }],
   ['a 204', { statusCode: 204 }],
@@ -591,14 +603,9 @@ const relayedHeaders = async (t, upstream, options) => {
 
 for (const encoding of ['gzip', 'deflate', 'br', 'GZIP']) {
   test(`proxy(<Stream>) treats a ${encoding} header left by an older got as decoded`, async t => {
-    const headers = await relayedHeaders(t, () =>
-      answeringLater({
-        headers: {
-          'content-encoding': encoding,
-          'content-length': '2',
-          etag: '"encoded"'
-        }
-      })
+    const headers = await relayedHeaders(
+      t,
+      answeringEncoded(encoding, { headers: { 'content-length': '2' } })
     )
 
     t.is(headers['content-encoding'], undefined)
@@ -620,12 +627,7 @@ const DECODABLE = [
 for (const [label, head] of BODYLESS) {
   for (const encoding of DECODABLE) {
     test(`proxy(<Stream>) answers ${label} in ${encoding} as the decoded GET`, async t => {
-      const headers = await relayedHeaders(t, () =>
-        answeringLater({
-          ...head,
-          headers: { 'content-encoding': encoding, etag: '"encoded"' }
-        })
-      )
+      const headers = await relayedHeaders(t, answeringEncoded(encoding, head))
 
       t.is(headers['content-encoding'], undefined)
       t.is(headers.etag, undefined)
@@ -634,12 +636,7 @@ for (const [label, head] of BODYLESS) {
 
   for (const encoding of ['compress', 'gzip, compress', 'identity']) {
     test(`proxy(<Stream>) keeps ${encoding} on ${label}`, async t => {
-      const headers = await relayedHeaders(t, () =>
-        answeringLater({
-          ...head,
-          headers: { 'content-encoding': encoding, etag: '"encoded"' }
-        })
-      )
+      const headers = await relayedHeaders(t, answeringEncoded(encoding, head))
 
       t.is(headers['content-encoding'], encoding)
       t.is(headers.etag, '"encoded"')
@@ -667,11 +664,7 @@ test('proxy(<Stream>) answers a got HEAD without the coding its GET loses', asyn
 
 for (const encoding of ['x-gzip', 'zstd', 'gzip, br']) {
   test(`proxy(<Stream>) keeps a ${encoding} body an older got could not decode`, async t => {
-    const headers = await relayedHeaders(t, () =>
-      answeringLater({
-        headers: { 'content-encoding': encoding, etag: '"encoded"' }
-      })
-    )
+    const headers = await relayedHeaders(t, answeringEncoded(encoding))
 
     t.is(headers['content-encoding'], encoding)
     t.is(headers.etag, '"encoded"')
@@ -679,25 +672,18 @@ for (const encoding of ['x-gzip', 'zstd', 'gzip, br']) {
 }
 
 test('proxy(<Stream>) accepts a response whose request carries no options', async t => {
-  const headers = await relayedHeaders(t, () =>
-    answeringLater({
-      request: {},
-      headers: { 'content-encoding': 'compress', etag: '"encoded"' }
-    })
+  const headers = await relayedHeaders(
+    t,
+    answeringEncoded('compress', { request: {} })
   )
 
   t.is(headers['content-encoding'], 'compress')
 })
 
 test('proxy(<Stream>, { decoded: true }) takes the caller over the coding', async t => {
-  const headers = await relayedHeaders(
-    t,
-    () =>
-      answeringLater({
-        headers: { 'content-encoding': 'compress', etag: '"encoded"' }
-      }),
-    { decoded: true }
-  )
+  const headers = await relayedHeaders(t, answeringEncoded('compress'), {
+    decoded: true
+  })
 
   t.is(headers['content-encoding'], undefined)
   t.is(headers.etag, undefined)
