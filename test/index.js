@@ -79,8 +79,8 @@ const closeServer = server => {
 const onClose = stream => new Promise(resolve => stream.once('close', resolve))
 
 // these requests are destroyed on purpose, so the abort is not a failure.
-const openRequest = url => {
-  const request = got.stream(url, { retry: { limit: 0 } })
+const openRequest = (url, options) => {
+  const request = got.stream(url, { retry: { limit: 0 }, ...options })
   request.once('error', () => {})
   return request
 }
@@ -583,7 +583,7 @@ const relayedHeaders = async (t, upstream, options) => {
       ...options
     })
   )
-  const request = openRequest(url)
+  const request = openRequest(url, { decompress: false })
   const [{ headers }] = await once(request, 'response')
   request.destroy()
   return headers
@@ -664,6 +664,19 @@ test('proxy(<Stream>) answers a got HEAD without the coding its GET loses', asyn
   t.is(headers['content-encoding'], undefined)
   t.is(headers.etag, undefined)
 })
+
+for (const encoding of ['x-gzip', 'zstd', 'gzip, br']) {
+  test(`proxy(<Stream>) keeps a ${encoding} body an older got could not decode`, async t => {
+    const headers = await relayedHeaders(t, () =>
+      answeringLater({
+        headers: { 'content-encoding': encoding, etag: '"encoded"' }
+      })
+    )
+
+    t.is(headers['content-encoding'], encoding)
+    t.is(headers.etag, '"encoded"')
+  })
+}
 
 test('proxy(<Stream>, { decoded: true }) takes the caller over the coding', async t => {
   const headers = await relayedHeaders(
