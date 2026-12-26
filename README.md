@@ -29,7 +29,7 @@ It requires Node.js >= 24.
 ```js
 const send = require('send-http')
 const http = require('http')
-const got = require('got')
+const { default: got } = require('got')
 
 http.createServer((req, res) => {
   /* send with no body */
@@ -48,7 +48,7 @@ http.createServer((req, res) => {
   send(res, 200, Buffer.from('hello world'))
 
   /* send a stream  */
-  send(res, 200, got.stream('https.//example.com'))
+  send(res, 200, got.stream('https://example.com'))
 })
 ```
 
@@ -108,7 +108,7 @@ proxy(res, got.stream(url))
 http.get(url, upstream => proxy(res, upstream))
 ```
 
-`got.stream` decompresses by default. Decoding hands over a different representation of the body, so `content-encoding`, `content-length`, `content-range` and `etag` from that hop are dropped rather than mislabel the bytes being piped. That holds however they got on the list, the default one or a custom one. Pass `{ decoded: false }` to relay the compressed representation instead (same as piping an `IncomingMessage`), and all four cross with the bytes they describe.
+`got.stream` decompresses by default. Decoding hands over a different representation of the body, so `content-encoding`, `content-length`, `content-range`, `etag` and the digests (`content-digest`, `content-md5`, `digest`, `repr-digest`) from that hop are dropped rather than mislabel the bytes being piped. That holds however they got on the list, the default one or a custom one, and for responses served from got's `cache`. A coding got does not decode, such as `compress`, stays on the bytes, so those headers cross with it. Pass `{ decompress: false }` to `got.stream` to relay the compressed representation instead (same as piping an `IncomingMessage`), and they all cross with the bytes they describe. `{ decoded }` states it for a stream that does not say.
 
 When `content-type` crosses, the first byte reaches the client as soon as the upstream produces it. If it does not cross, `Content-Type` is sniffed from the first bytes like `sendStream`.
 

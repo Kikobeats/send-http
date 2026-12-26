@@ -86,14 +86,60 @@ const STREAM_ALLOWED_HEADERS = [
 
 /** Decoding hands over a different representation, so what described or
  * identified the old one is void: the encoding it named, the length and range
- * counted over it, and the entity-tag that stood for it. Not limited to the
+ * or digested over it, and the entity-tag that stood for it. Not limited to the
  * default allowlist, since a custom one can name any of them. */
 const INVALIDATED_BY_DECODING = [
+  'content-digest',
   'content-encoding',
   'content-length',
+  'content-md5',
   'content-range',
-  'etag'
+  'digest',
+  'etag',
+  'repr-digest'
 ]
+
+/** got < 14.6 decodes these and keeps the header; newer ones delete what they
+ * decode. */
+const DECODED_KEEPING_THE_HEADER = ['gzip', 'deflate', 'br']
+
+/** What got decodes today. On a response without a body it decodes nothing and
+ * keeps the header, which has to be answered as the `GET` would be. */
+const DECODABLE = ['gzip', 'x-gzip', 'deflate', 'br', 'zstd']
+
+const BODYLESS_STATUS_CODES = [204, 205, 304]
+
+const isBodyless = ({ statusCode, request }) =>
+  BODYLESS_STATUS_CODES.includes(statusCode) ||
+  request?.options?.method === 'HEAD'
+
+const isDecodable = encoding => {
+  const codings = encoding
+    .split(',')
+    .map(coding => coding.trim())
+    .filter(coding => coding !== '' && coding !== 'identity')
+  return (
+    codings.length > 0 && codings.every(coding => DECODABLE.includes(coding))
+  )
+}
+
+const isStillEncoded = response => {
+  const encoding = response.headers['content-encoding']?.toLowerCase()
+  if (encoding === undefined) return false
+  if (response.request?.options?.decompress === false) return true
+  return isBodyless(response)
+    ? !isDecodable(encoding)
+    : !DECODED_KEEPING_THE_HEADER.includes(encoding)
+}
+
+/** A response out of got's cache has no `rawHeaders`, only its policy. */
+const wasSentEncoded = ({ headers, rawHeaders = [], cachePolicy }) =>
+  headers['content-encoding'] !== undefined ||
+  cachePolicy?.responseHeaders()['content-encoding'] !== undefined ||
+  rawHeaders.some(
+    (name, index) =>
+      index % 2 === 0 && name.toLowerCase() === 'content-encoding'
+  )
 
 /** `http.get` hands a response; got-style streams emit one later. */
 const onceResponse = (upstream, onResponse) =>
@@ -118,9 +164,9 @@ const proxy = (
     // headers that arrived on the body being piped describe it; headers off a
     // separate object describe the hop before whatever that object did, and got
     // decodes there by default.
-    const isDecoded = decoded ?? upstreamRes !== upstream
-    const dropEncoded =
-      isDecoded && upstreamRes.headers['content-encoding'] !== undefined
+    const isDecoded =
+      decoded ?? (upstreamRes !== upstream && !isStillEncoded(upstreamRes))
+    const dropEncoded = isDecoded && wasSentEncoded(upstreamRes)
 
     for (const header of headers) {
       if (dropEncoded && INVALIDATED_BY_DECODING.includes(header)) continue
