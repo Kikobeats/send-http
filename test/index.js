@@ -678,6 +678,17 @@ for (const encoding of ['x-gzip', 'zstd', 'gzip, br']) {
   })
 }
 
+test('proxy(<Stream>) accepts a response whose request carries no options', async t => {
+  const headers = await relayedHeaders(t, () =>
+    answeringLater({
+      request: {},
+      headers: { 'content-encoding': 'compress', etag: '"encoded"' }
+    })
+  )
+
+  t.is(headers['content-encoding'], 'compress')
+})
+
 test('proxy(<Stream>, { decoded: true }) takes the caller over the coding', async t => {
   const headers = await relayedHeaders(
     t,

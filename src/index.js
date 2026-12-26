@@ -111,7 +111,7 @@ const BODYLESS_STATUS_CODES = [204, 205, 304]
 
 const isBodyless = ({ statusCode, request }) =>
   BODYLESS_STATUS_CODES.includes(statusCode) ||
-  request?.options.method === 'HEAD'
+  request?.options?.method === 'HEAD'
 
 const isDecodable = encoding => {
   const codings = encoding
