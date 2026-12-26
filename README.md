@@ -29,7 +29,7 @@ It requires Node.js >= 24.
 ```js
 const send = require('send-http')
 const http = require('http')
-const got = require('got')
+const { default: got } = require('got')
 
 http.createServer((req, res) => {
   /* send with no body */
@@ -48,7 +48,7 @@ http.createServer((req, res) => {
   send(res, 200, Buffer.from('hello world'))
 
   /* send a stream  */
-  send(res, 200, got.stream('https.//example.com'))
+  send(res, 200, got.stream('https://example.com'))
 })
 ```
 

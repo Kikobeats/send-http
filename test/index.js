@@ -3,10 +3,10 @@
 const { default: listen } = require('async-listen')
 const { createServer, get: httpGet } = require('http')
 const { Readable } = require('stream')
-const { gzipSync } = require('zlib')
+const { gzipSync, gunzipSync } = require('zlib')
 const test = require('ava').default
 const { once } = require('events')
-const got = require('got')
+const { default: got } = require('got')
 
 const send = require('..')
 const { create, proxy, sendStream } = send
@@ -80,7 +80,7 @@ const onClose = stream => new Promise(resolve => stream.once('close', resolve))
 
 // these requests are destroyed on purpose, so the abort is not a failure.
 const openRequest = url => {
-  const request = got.stream(url, { retry: 0 })
+  const request = got.stream(url, { retry: { limit: 0 } })
   request.once('error', () => {})
   return request
 }
@@ -173,7 +173,9 @@ for (const [name, sender] of senders) {
       sender(res, 200, failingStream())
     )
 
-    await t.throwsAsync(got(url, { retry: 0 }), { code: 'ECONNRESET' })
+    await t.throwsAsync(got(url, { retry: { limit: 0 } }), {
+      code: 'ECONNRESET'
+    })
   })
 
   test(`${name}(200, <Stream>) destroys the response when the stream fails midway`, async t => {
@@ -181,7 +183,9 @@ for (const [name, sender] of senders) {
       sender(res, 200, failingMidwayStream())
     )
 
-    await t.throwsAsync(got(url, { retry: 0 }), { code: 'ECONNRESET' })
+    await t.throwsAsync(got(url, { retry: { limit: 0 } }), {
+      code: 'ECONNRESET'
+    })
   })
 
   test(`${name}(200, <Stream>) destroys the stream when the client goes away`, async t => {
@@ -214,7 +218,7 @@ for (const [name, sender] of senders) {
       res.once('close', () => sender(res, 200, stream))
     })
 
-    await t.throwsAsync(got(url, { retry: 0 }))
+    await t.throwsAsync(got(url, { retry: { limit: 0 } }))
     await closed
 
     t.true(stream.destroyed)
@@ -230,7 +234,10 @@ for (const [name, sender] of senders) {
         }
       })
     )
-    const { statusCode } = await got(url, { retry: 0, throwHttpErrors: false })
+    const { statusCode } = await got(url, {
+      retry: { limit: 0 },
+      throwHttpErrors: false
+    })
 
     t.is(statusCode, 504)
   })
@@ -293,7 +300,7 @@ test('send() inside onError cannot answer once the body started', async t => {
     })
   })
 
-  await t.throwsAsync(got(url, { retry: 0 }), { code: 'ECONNRESET' })
+  await t.throwsAsync(got(url, { retry: { limit: 0 } }), { code: 'ECONNRESET' })
 })
 
 test('create()(200, <Buffer>) hook can refuse the body', async t => {
@@ -312,7 +319,7 @@ test('create()(200, <Buffer>) hook can refuse the body', async t => {
 
 const runProxy = async (t, upstreamUrl, options) => {
   const url = await runServer(t, (req, res) =>
-    proxy(res, got.stream(upstreamUrl, { retry: 0 }), options)
+    proxy(res, got.stream(upstreamUrl, { retry: { limit: 0 } }), options)
   )
   return openRequest(url)
 }
@@ -427,7 +434,7 @@ const RELAYING = [
   [
     '<Stream>, { decoded: false }',
     (res, url) =>
-      proxy(res, got.stream(url, { decompress: false, retry: 0 }), {
+      proxy(res, got.stream(url, { decompress: false, retry: { limit: 0 } }), {
         decoded: false
       })
   ]
@@ -438,11 +445,14 @@ for (const [shape, relay] of RELAYING) {
     const upstream = await runGzipServer(t)
 
     const url = await runServer(t, (req, res) => relay(res, upstream))
-    const { body, headers } = await got(url)
+    const { body, headers } = await got(url, {
+      decompress: false,
+      responseType: 'buffer'
+    })
 
     t.is(headers['content-encoding'], 'gzip')
     t.is(headers['content-length'], undefined)
-    t.is(body, GZIP_PAYLOAD.toString())
+    t.is(gunzipSync(body).toString(), GZIP_PAYLOAD.toString())
   })
 }
 
@@ -500,7 +510,7 @@ test('proxy(<Stream>) drops allowlisted content-length when decoding voids it', 
   const upstream = await runGzipServer(t)
 
   const url = await runServer(t, (req, res) =>
-    proxy(res, got.stream(upstream, { retry: 0 }), {
+    proxy(res, got.stream(upstream, { retry: { limit: 0 } }), {
       headers: [...send.STREAM_ALLOWED_HEADERS, 'content-length']
     })
   )
@@ -508,14 +518,14 @@ test('proxy(<Stream>) drops allowlisted content-length when decoding voids it', 
 
   t.is(headers['content-encoding'], undefined)
   t.is(headers['content-length'], undefined)
-  t.is(body.compare(GZIP_PAYLOAD), 0)
+  t.is(Buffer.compare(body, GZIP_PAYLOAD), 0)
 })
 
 test('proxy(<Stream>) drops an allowlisted etag when decoding voids it', async t => {
   const upstream = await runGzipServer(t, { headers: { etag: '"gzipped"' } })
 
   const url = await runServer(t, (req, res) =>
-    proxy(res, got.stream(upstream, { retry: 0 }), {
+    proxy(res, got.stream(upstream, { retry: { limit: 0 } }), {
       headers: [...send.STREAM_ALLOWED_HEADERS, 'etag']
     })
   )
@@ -523,23 +533,30 @@ test('proxy(<Stream>) drops an allowlisted etag when decoding voids it', async t
 
   // the tag names the compressed representation; the client is handed another.
   t.is(headers.etag, undefined)
-  t.is(body.compare(GZIP_PAYLOAD), 0)
+  t.is(Buffer.compare(body, GZIP_PAYLOAD), 0)
 })
 
 test('proxy(<Stream>, { decoded: false }) relays an allowlisted etag', async t => {
   const upstream = await runGzipServer(t, { headers: { etag: '"gzipped"' } })
 
   const url = await runServer(t, (req, res) =>
-    proxy(res, got.stream(upstream, { decompress: false, retry: 0 }), {
-      decoded: false,
-      headers: [...send.STREAM_ALLOWED_HEADERS, 'etag']
-    })
+    proxy(
+      res,
+      got.stream(upstream, { decompress: false, retry: { limit: 0 } }),
+      {
+        decoded: false,
+        headers: [...send.STREAM_ALLOWED_HEADERS, 'etag']
+      }
+    )
   )
-  const { body, headers } = await got(url)
+  const { body, headers } = await got(url, {
+    decompress: false,
+    responseType: 'buffer'
+  })
 
   t.is(headers.etag, '"gzipped"')
   t.is(headers['content-encoding'], 'gzip')
-  t.is(body, GZIP_PAYLOAD.toString())
+  t.is(gunzipSync(body).toString(), GZIP_PAYLOAD.toString())
 })
 
 test('proxy(<Stream>) streams the full body when upstream content-length is wrong', async t => {
@@ -555,7 +572,7 @@ test('proxy(<Stream>) streams the full body when upstream content-length is wron
   const url = await runServer(t, (req, res) => proxy(res, upstream))
   const { body: received, headers } = await got(url, { responseType: 'buffer' })
 
-  t.is(received.compare(body), 0)
+  t.is(Buffer.compare(received, body), 0)
   t.is(headers['content-length'], undefined)
 })
 
@@ -626,7 +643,7 @@ test('proxy(<Stream>) destroys the upstream when the response is already closed'
     res.once('close', () => proxy(res, upstream, ALLOWED))
   })
 
-  await t.throwsAsync(got(url, { retry: 0 }))
+  await t.throwsAsync(got(url, { retry: { limit: 0 } }))
   await closed
 
   t.true(upstream.destroyed)
@@ -642,7 +659,10 @@ test('proxy(<Stream>) onError can answer before the headers are sent', async t =
       }
     })
   )
-  const { statusCode } = await got(url, { retry: 0, throwHttpErrors: false })
+  const { statusCode } = await got(url, {
+    retry: { limit: 0 },
+    throwHttpErrors: false
+  })
 
   t.is(statusCode, 504)
 })

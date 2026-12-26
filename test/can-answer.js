@@ -3,7 +3,7 @@
 const { default: listen } = require('async-listen')
 const { createServer } = require('http')
 const test = require('ava').default
-const got = require('got')
+const { default: got } = require('got')
 
 const send = require('..')
 const { canAnswer } = send

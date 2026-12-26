@@ -5,7 +5,7 @@ const { Agent, createServer, get } = require('http')
 const { EventEmitter } = require('events')
 const { Readable } = require('stream')
 const test = require('ava').default
-const got = require('got')
+const { default: got } = require('got')
 
 const send = require('..')
 const { proxy, sendStream } = send
@@ -114,7 +114,7 @@ for (const [label, headers] of [
       res.end(BODY)
     })
     const { url, requests } = await runTrackedServer(t, (req, res) =>
-      proxy(res, got.stream(upstream, { retry: 0 }))
+      proxy(res, got.stream(upstream, { retry: { limit: 0 } }))
     )
     await requestSequentially(url)
     assertNoLeak(t, requests)
